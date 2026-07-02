@@ -112,7 +112,7 @@ def register_newstaff():
             if user_name or user_email:
                 return render_template("already_exist.html")
             else:
-                new_user = User(username=sname, email=email, password=password, phone=phone)
+                new_user = User(username=sname, email=email, password=password, phone=phone, status="Active")
                 db.session.add(new_user)
                 db.session.commit()
                 return redirect("/login")
@@ -334,7 +334,7 @@ def remove_item(table_type, item_id):
     if tt == Staff:
         return redirect("/admin_dash_uas")
     elif tt == Trek:
-        return redirect("/admin_update_trek")
+        return redirect("/admin_dash_trek")
     
     return redirect("/admin_dash_uas")
 
