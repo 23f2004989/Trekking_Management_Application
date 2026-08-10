@@ -8,22 +8,6 @@ from flask import render_template, redirect, request, make_response, flash, sess
 from flask import current_app as app
 from .models import *
 
-def get_free_staff(start_date, end_date):
-    all_staff = Staff.query.filter_by(is_visible=True).all()
-    if not start_date or not end_date:
-        return all_staff
-    busy_staff_ids=set()
-    overlapping_slots = TrekSlot.query.filter(
-        TrekSlot.is_visible==True, TrekSlot.status.notin_(['Completed','Cancelled','Closed']), TrekSlot.start_date<=end_date, TrekSlot.end_date>=start_date,
-        ).all()
-    
-    for slot in overlapping_slots:
-        if slot.assigned_staff:
-            for sid in slot.assigned_staff.split(','):
-                busy_staff_ids.add(sid.strip())
-
-    free = [s for s in all_staff if s.id not in busy_staff_ids]
-    return free
 
 def sync_trek_summary(trek):
     active_slots=[s for s in trek.slots if s.is_visible]
@@ -89,7 +73,7 @@ def login():
             else:
                 return render_template('login_p.html')
         elif this_staff:
-            if this_staff.bstatus == "Approved" and this_staff.password == password:
+            if this_staff.status == "Approved" and this_staff.password == password:
                 return redirect(f"/staff_dash/{this_staff.id}")
             else:
                 return render_template('login_p.html') 
@@ -123,7 +107,7 @@ def register_newstaff():
                 return render_template("already_exist.html")
             else:
                 new_staff = Staff(username=sname, email=email, phone=phone,
-                                  password=password, assigned_treks="", status="pending")
+                                  password=password, assigned_treks="", status="Active")
                 db.session.add(new_staff)
                 db.session.commit()
                 return redirect("/login")
@@ -155,48 +139,7 @@ def admin():
         
     return render_template('admin_dash_tnt.html',treks=treks,all_trek=all_trek,all_staff=all_staff,total_treks=total_treks,total_u=total_u,total_s=total_s,total_bookings=total_bookings,search_query=search_query,slot_availability=slot_availability)
 
-@app.route("/user_dash")
-def userdash():
-    uid = request.args.get("id")
-    search_query = request.args.get("search", "").strip()
 
-    this_user = User.query.filter_by(id=uid).first()
-
-    if not this_user:
-        return "User not found", 404
-
-    all_comcan = Comcan.query.all()
-
-    # Base query
-    query = (
-        TrekSlot.query
-        .join(Trek, TrekSlot.trek_id == Trek.trek_id)
-        .filter(
-            TrekSlot.status == "Open",
-            TrekSlot.is_visible == True
-        )
-    )
-
-    # Apply search only if user typed something
-    if search_query:
-        query = apply_search(
-            query,
-            search_query,
-            Trek.Trek_name,
-            Trek.location,
-            Trek.difficulty
-        )
-
-    # Get the final results
-    all_slots = query.all()
-
-    return render_template(
-        "user_at.html",
-        this_user=this_user,
-        all_slots=all_slots,
-        all_comcan=all_comcan,
-        search_query=search_query
-    )
 
 
 @app.route("/admin_dash_uas")
@@ -212,6 +155,34 @@ def admin_dash_uas():
     total_s = Staff.query.filter_by(is_visible=True).count()
     total_bookings = Booking.query.filter_by(is_visible=True).count()
     return render_template("admin_dash_uas.html",all_users=all_users,all_staff=all_staff,all_treks=all_treks,total_treks=total_treks,total_u=total_u,total_s=total_s,total_bookings=total_bookings,search_query=search_query)
+
+@app.route("/user_dash")
+def userdash():
+    uid = request.args.get("id")
+    search_query = request.args.get("search", "").strip()
+    query = (
+        TrekSlot.query
+        .join(Trek, TrekSlot.trek_id == Trek.trek_id)
+        .filter(
+            TrekSlot.status == "Open",
+            TrekSlot.is_visible == True
+        )
+    )
+
+    all_slots = apply_search(query,search_query,Trek.Trek_name,Trek.location,Trek.difficulty)
+    this_user = User.query.filter_by(id=uid).first()
+
+    if not this_user:
+        return "User not found", 404
+
+    all_comcan = Comcan.query.all()
+    return render_template(
+        "user_at.html",
+        this_user=this_user,
+        all_slots=all_slots,
+        all_comcan=all_comcan,
+        search_query=search_query
+    )
 
 @app.route("/admin_dash_bookedt")
 def admin_bookedt():
@@ -266,11 +237,7 @@ def update_trek(t_id):
         trek.location = request.form.get("loc")
         trek.duration = request.form.get("dur_trek")
         trek.extra_activities = request.form.get("ea_trek")
-        details_text = request.form.get("dtrek")
-        if trek.details is None:
-            trek.details = Details(details=details_text, trek=trek) 
-        else:
-            trek.details.details = details_text
+        trek.details = request.form.get("dtrek")
         db.session.commit()
         return redirect("/admin_dash_tnt")
 
@@ -433,7 +400,6 @@ def view_completed_treks():
     this_user = User.query.filter_by(type="Admin").first()
     all_trek = Trek.query.all()
 
-    # Get only completed trek IDs from the Trek table
     completed_slots=TrekSlot.query.filter(
         or_(
             TrekSlot.status.ilike("completed"),
@@ -465,7 +431,6 @@ def add_comcan_details():
             forced_primary_key = f"{selected_trek.trek_id}_rec_{unique_token}"
             final_status_string = f"{raw_details} __(v-{unique_token})"
 
-            # Parse the string into a real date object so it matches slot.start_date
             ref_start_date = (
                 datetime.strptime(ref_start_date_str, "%Y-%m-%d").date()
                 if ref_start_date_str else None
@@ -518,7 +483,6 @@ def staffdash(sid):
         if not trek:
             continue
 
-        # Count participants for this trek and slot
         participant_count = Booking.query.filter_by(
             trek_id=slot.trek_id,
             slot=slot.slot_name,
@@ -585,18 +549,14 @@ def update_trek_status(trek_id, stf_id):
 
     if assigned_slot:
         assigned_slot.status = new_status
-        # FIX 2: track who last changed it
         assigned_slot.updated_by = stf_id
         sync_trek_summary(assigned_slot.trek)
 
-    # FIX 3: don't blindly update trek.status — 
-    # only update if ALL slots are the same status
     trek = Trek.query.get(trek_id)
     if trek:
         all_slots = TrekSlot.query.filter_by(trek_id=trek_id, is_visible=True).all()
         all_statuses = set(s.status for s in all_slots)
         if len(all_statuses) == 1:
-            # all slots agree — reflect on the trek level
             trek.status = all_statuses.pop()
 
     db.session.commit()
@@ -660,7 +620,7 @@ def view_user_his(trekid):
         or_(
             TrekSlot.status.like("'Completed'"),
             TrekSlot.status.like("'Closed'"),
-            TrekSlot.status.ilike("completed"),   # handles clean values too
+            TrekSlot.status.ilike("completed"),  
             TrekSlot.status.ilike("closed")
         )
     ).all()
@@ -749,7 +709,6 @@ def trek_participants(trek_id):
     this_trek = Trek.query.filter_by(trek_id=trek_id).first()
     this_detail = Details.query.filter_by(trek_id=trek_id).first()
     
-    # Get the specific slot
     this_slot = TrekSlot.query.filter_by(
         trek_id=trek_id, 
         slot_name=slot_name, 
