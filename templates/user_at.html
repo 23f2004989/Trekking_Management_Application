@@ -50,17 +50,17 @@
                             {% for ts in all_slots %}
                             <tr>
                                 <th scope="row">{{ ts.trek_id }}</th>
-                                <td><a href="/detail_trek/{{ ts.trek_id }}">{{ ts.trek.Trek_name }}</a></td>
+                                <td><a href="/detail_trek/{{ ts.trek_id }}">{{ ts.trek.Trek_name | highlight(search_query) }}</a></td>
                                 <td>
                                     <a href="/view_user_his/{{ ts.trek_id }}?uid={{ this_user.id }}" 
                                     class="btn btn-sm btn-success">View History</a>
                                 </td>
-                                <td>{{ ts.trek.difficulty }}</td>  
+                                <td>{{ ts.trek.difficulty | highlight(search_query) }}</td>  
                                 <td>
                                     <input type="date" class="form-control form-control-sm"
                                         name="booking_date" form="form-book-{{ ts.slot_id }}" required/>
                                 </td>
-                                <td>{{ ts.trek.location }}</td>     
+                                <td>{{ ts.trek.location | highlight(search_query) }}</td>     
                                 <td>{{ ts.start_date }}</td>
                                 <td>{{ ts.end_date }}</td>
                                 <td>{{ ts.status }}</td>
